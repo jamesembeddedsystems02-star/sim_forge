@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SimForge camera lab</title>
+<style>
+:root{color-scheme:dark;--panel:#10191dee;--line:#33454d;--text:#e8f1f3;--dim:#a3b6bd;--beam:#ffb454}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;overflow:hidden;background:#0a1013;color:var(--text);font:15px/1.45 system-ui,"Segoe UI",sans-serif}
+video,canvas{position:fixed;inset:0;width:100%;height:100%}
+video{object-fit:cover;transform:scaleX(-1);filter:brightness(.6)}
+canvas{touch-action:none;cursor:grab}
+aside{position:fixed;left:14px;top:14px;width:290px;max-height:calc(100vh - 28px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px}
+h1{font-size:17px;margin:0 0 10px}
+.pick{display:flex;gap:6px;margin-bottom:10px}
+button{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:4px;padding:6px 11px;cursor:pointer}
+button:hover{border-color:var(--beam)}
+button[aria-pressed=true],.go{background:var(--beam);border-color:var(--beam);color:#201203;font-weight:600}
+:focus-visible{outline:2px solid var(--beam);outline-offset:2px}
+label{display:block;margin:9px 0 0}
+label output{float:right;color:var(--beam);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--beam);margin:2px 0}
+#camera{width:100%;margin-top:12px}
+#note{color:var(--dim);font-size:13px;margin:10px 0 0}
+#read{position:fixed;right:14px;top:14px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px 16px;min-width:230px;margin:0;display:grid;grid-template-columns:1fr auto;gap:4px 18px}
+#read dt{color:var(--dim)}#read dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+@media(max-width:720px){aside{top:auto;bottom:0;left:0;width:100%;max-height:46vh;border-radius:6px 6px 0 0}#read{left:8px;right:8px;top:8px}}
+</style>
+</head>
+<body>
+<video id="video" playsinline muted hidden></video>
+<canvas id="view" aria-label="3D view. Drag to turn the model."></canvas>
+<aside>
+<h1>Camera lab</h1>
+<div class="pick"><button id="suit" aria-pressed="true">Exosuit</button><button id="plane" aria-pressed="false">Aeroplane</button></div>
+<div id="controls"></div>
+<button id="camera">Turn camera on</button>
+<p id="note" role="status"></p>
+</aside>
+<dl id="read"></dl>
+<script>
+const $=id=>document.getElementById(id),token=location.hash.slice(1),video=$("video"),view=$("view"),g=view.getContext("2d");
+const POSE="https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/";
+const POSE_HASH="sha384-qcJQ+n/ZcF15Xu2EoRupB4Av+GEAGeW0Td1mp2A90u0NdNLzLYQVMUq1Ax1YAHqk";
+const SETUP={
+ suit:[["body_mass","Body mass","kg",40,150,75],["height","Height","m",1.4,2.1,1.75,.01],["load","Load in each hand","kg",0,60,10],["assist","Suit assistance","%",0,100,80],["shoulder","Shoulder angle","°",0,180,60],["elbow","Elbow bend","°",0,150,40]],
+ plane:[["mass","Mass","kg",500,3000,1100,10],["wing_area","Wing area","m²",8,40,16.2,.1],["lift_coefficient","Lift coefficient","",.1,1.4,.36,.01],["thrust","Thrust","N",0,5000,1110,10],["speed","Starting speed","m/s",25,120,60],["climb_angle","Starting climb","°",-20,30,0]]};
+let mode="suit",vals={},yaw=.6,pitch=.25,flight=null,began=0,pose=null,seen=null,torque={},asked=0,wait;
+for(const m in SETUP)for(const s of SETUP[m])vals[s[0]]=s[5];
+
+async function api(path,body){
+  const r=await fetch("/api/"+path,{method:"POST",headers:{"X-SimForge-Token":token},body:JSON.stringify(body)});
+  const d=await r.json();if(!r.ok)throw new Error(d.error);return d;
+}
+const note=t=>$("note").textContent=t;
+function controls(){
+  $("controls").replaceChildren(...SETUP[mode].filter(s=>!(seen&&(s[0]==="shoulder"||s[0]==="elbow"))).map(([k,name,unit,min,max,,step])=>{
+    const l=document.createElement("label"),o=document.createElement("output"),i=document.createElement("input");
+    Object.assign(i,{type:"range",min,max,step:step||1,value:vals[k]});
+    const show=()=>o.textContent=vals[k]+(unit&&unit!=="°"?" ":"")+unit;show();
+    i.oninput=()=>{vals[k]=+i.value;show();clearTimeout(wait);wait=setTimeout(solve,120)};
+    l.append(name,o,i);return l}));
+}
+function read(rows){$("read").replaceChildren(...rows.flatMap(([a,b])=>{const t=document.createElement("dt"),d=document.createElement("dd");t.textContent=a;d.textContent=b;return[t,d]}))}
+const explain=()=>note(mode==="suit"?(seen?"Hold still for the best reading. Average body proportions; keep the camera level.":"Holding torque for one arm. Turn the camera on to use your own arms."):"Controls are fixed, so the plane finds its own speed. Drag to turn the view.");
+
+// Physics comes from the Python solvers, never from this page.
+const clear=i=>{const p=seen.image[i];return p.visibility>.6&&p.x>=0&&p.x<=1&&p.y>=0&&p.y<=1}; // tracked and inside the picture
+const dir=(a,b)=>{const v=[b.x-a.x,b.y-a.y,b.z-a.z],n=Math.hypot(...v)||1;return[v[0]/n,v[2]/n]};
+async function solve(){
+  const now=mode;
+  try{
+    if(now==="plane"){
+      const p={};for(const s of SETUP.plane)p[s[0]]=vals[s[0]];
+      const d=await api("simulate",{name:"aircraft_flight",params:{...p,altitude:3000}});
+      if(mode!==now)return;flight=d;began=performance.now();explain();
+    }else{
+      const arms={};
+      if(seen){for(const[side,a,b,c]of[["left",11,13,15],["right",12,14,16]])
+        if([a,b,c].every(clear))arms[side]=[dir(seen.world[a],seen.world[b]),dir(seen.world[b],seen.world[c])]}
+      else{const a=vals.shoulder*Math.PI/180,b=a+vals.elbow*Math.PI/180;arms.arm=[[Math.sin(a),0],[Math.sin(b),0]]}
+      const d=await api("arms",{body_mass:vals.body_mass,height:vals.height,load:vals.load,arms});
+      if(mode!==now)return;torque=d;
+      const k=vals.assist/100,rows=[];
+      for(const s in d){const n=s==="arm"?"":s[0].toUpperCase()+s.slice(1)+" ";
+        rows.push([n+"shoulder",d[s].shoulder.toFixed(1)+" N·m"],["  from suit",(d[s].shoulder*k).toFixed(1)+" N·m"],[n+"elbow",d[s].elbow.toFixed(1)+" N·m"],["  from suit",(d[s].elbow*k).toFixed(1)+" N·m"])}
+      read(rows.length?rows:[["Arms","not in view"]]);
+    }
+  }catch(e){if(mode!==now)return;flight=null;if(now==="plane")read([]);note(e instanceof TypeError?"Lost contact with SimForge. Is it still running in the terminal?":e.message)}
+}
+function choose(m){mode=m;$("suit").setAttribute("aria-pressed",m==="suit");$("plane").setAttribute("aria-pressed",m==="plane");read([]);controls();explain();solve()}
+$("suit").onclick=()=>choose("suit");$("plane").onclick=()=>choose("plane");
+
+// Camera. Frames stay in this page; body tracking runs on this computer.
+const script=()=>new Promise((ok,bad)=>{const s=document.createElement("script");s.src=POSE+"pose.js";s.integrity=POSE_HASH;s.crossOrigin="anonymous";s.onload=ok;s.onerror=()=>bad(new Error("Body tracking could not be downloaded. Check the internet connection."));document.head.append(s)});
+async function track(){
+  while(video.srcObject){
+    if(mode==="suit"&&video.videoWidth){try{await pose.send({image:video})}catch(e){note("Body tracking stopped: "+e.message);return}}
+    await new Promise(r=>setTimeout(r,60));
+  }
+}
+$("camera").onclick=async()=>{
+  const b=$("camera");
+  if(video.srcObject){video.srcObject.getTracks().forEach(t=>t.stop());video.srcObject=null;video.hidden=true;seen=null;b.textContent="Turn camera on";controls();explain();solve();return}
+  b.disabled=true;
+  try{
+    video.srcObject=await navigator.mediaDevices.getUserMedia({video:{width:1280,height:720}});
+    video.hidden=false;await video.play();b.textContent="Turn camera off";
+    if(!pose){note("Loading body tracking. The first time needs internet.");await script();
+      pose=new Pose({locateFile:f=>POSE+f});pose.setOptions({modelComplexity:1,smoothLandmarks:true});
+      pose.onResults(r=>{
+        if(!video.srcObject)return;
+        const had=!!seen;seen=r.poseLandmarks?{image:r.poseLandmarks,world:r.poseWorldLandmarks}:{image:Array(33).fill({visibility:0}),world:[]};
+        if(!had&&mode==="suit"){controls();explain()}
+        if(mode==="suit"&&performance.now()-asked>120){asked=performance.now();solve()}
+      })}
+    explain();track();
+  }catch(e){note(e.name==="NotAllowedError"?"Camera permission was refused. Allow it in the browser's address bar, then try again.":e.name==="NotFoundError"?"No camera was found.":e.message)}
+  b.disabled=false;
+};
+
+// Drawing
+view.onpointerdown=e=>view.setPointerCapture(e.pointerId);
+view.onpointermove=e=>{if(e.buttons){yaw+=e.movementX*.008;pitch=Math.max(-1.4,Math.min(1.4,pitch+e.movementY*.008))}};
+let W,H;
+function project([x,y,z],size){
+  const cx=x*Math.cos(yaw)+z*Math.sin(yaw),cz=-x*Math.sin(yaw)+z*Math.cos(yaw),cy=y*Math.cos(pitch)-cz*Math.sin(pitch),d=y*Math.sin(pitch)+cz*Math.cos(pitch);
+  const s=size*4/(4+d);const side=W>720?W*.56:W/2;return[side+cx*s,(W>720?H*.52:H*.32)-cy*s];
+}
+function line(points,color,width=1.5){g.strokeStyle=color;g.lineWidth=width;g.lineJoin=g.lineCap="round";g.beginPath();points.forEach((p,i)=>i?g.lineTo(...p):g.moveTo(...p));g.stroke()}
+const heat=n=>`hsl(${Math.max(0,130-n*1.1)} 90% 62%)`; // green is easy, red is hard
+function joint(p,n,r=9){g.fillStyle=heat(n);g.beginPath();g.arc(...p,r,0,7);g.fill();g.strokeStyle="#0a1013";g.lineWidth=2;g.stroke()}
+function shell(a,b,width,color){ // one armour segment around a limb
+  const n=Math.hypot(b[0]-a[0],b[1]-a[1])||1,nx=-(b[1]-a[1])/n*width,ny=(b[0]-a[0])/n*width,at=(t,s)=>[a[0]+(b[0]-a[0])*t+nx*s,a[1]+(b[1]-a[1])*t+ny*s];
+  const outline=[at(.12,.7),at(.3,1),at(.75,.85),at(.9,.55),at(.9,-.55),at(.75,-.85),at(.3,-1),at(.12,-.7)];
+  g.fillStyle="#ffb4542e";g.beginPath();outline.forEach((p,i)=>i?g.lineTo(...p):g.moveTo(...p));g.closePath();g.fill();
+  line([...outline,outline[0]],color,2);line([at(.3,1),at(.3,-1)],color);line([at(.75,.85),at(.75,-.85)],color);line([a,b],color,1);
+}
+const BEAM="#ffb454",DIM="#7f97a0";
+function drawCameraSuit(){
+  const k=Math.max(W/video.videoWidth,H/video.videoHeight),w=video.videoWidth*k,h=video.videoHeight*k;
+  const at=i=>{const p=seen.image[i];return[W-((W-w)/2+p.x*w),(H-h)/2+p.y*h]};
+  const vis=(...i)=>i.every(clear);
+  if(!vis(11,12))return;
+  const span=Math.hypot(at(11)[0]-at(12)[0],at(11)[1]-at(12)[1]);
+  if(vis(23,24)){line([at(11),at(12),at(24),at(23),at(11)],BEAM,2);line([at(11),at(24)],DIM);line([at(12),at(23)],DIM)}else line([at(11),at(12)],BEAM,2);
+  for(const[side,a,b,c]of[["left",11,13,15],["right",12,14,16]])if(vis(a,b,c)){
+    shell(at(a),at(b),span*.2,BEAM);shell(at(b),at(c),span*.16,BEAM);
+    const t=torque[side];if(t){joint(at(a),t.shoulder,12);joint(at(b),t.elbow,10)}}
+  for(const[a,b,c]of[[23,25,27],[24,26,28]])if(vis(a,b,c)){shell(at(a),at(b),span*.24,BEAM);shell(at(b),at(c),span*.18,BEAM)}
+}
+function drawSuit(){
+  const S=Math.min(W,H)*(W>720?.42:.36),P=p=>project(p,S),a=vals.shoulder*Math.PI/180,b=a+vals.elbow*Math.PI/180;
+  for(let r=0;r<2;r++)line(Array.from({length:49},(_,i)=>P([Math.cos(i*Math.PI/24)*(.35+r*.2),-1,Math.sin(i*Math.PI/24)*(.35+r*.2)])),"#33454d");
+  line(Array.from({length:25},(_,i)=>P([Math.cos(i*Math.PI/12)*.1,.72+Math.sin(i*Math.PI/12)*.13,0])),DIM,2);
+  line([P([0,.59,0]),P([0,.5,0])],DIM,2);
+  line([P([0,.5,-.21]),P([0,.5,.21]),P([0,-.02,.13]),P([0,-.02,-.13]),P([0,.5,-.21])],BEAM,2);
+  for(const s of[-1,1]){
+    shell(P([0,-.02,s*.11]),P([.03,-.48,s*.13]),S*.075,DIM);shell(P([.03,-.48,s*.13]),P([0,-.94,s*.13]),S*.06,DIM);
+    const sh=[0,.47,s*.25],el=[.33*Math.sin(a),.47-.33*Math.cos(a),s*.25],ha=[el[0]+.33*Math.sin(b),el[1]-.33*Math.cos(b),s*.25];
+    shell(P(sh),P(el),S*.055,BEAM);shell(P(el),P(ha),S*.045,BEAM);
+    if(vals.load){const k=.03+vals.load/900,box=[[-k,-k],[k,-k],[k,k],[-k,k],[-k,-k]].map(([x,y])=>P([ha[0]+x,ha[1]+y-k,ha[2]]));line(box,"#e8f1f3",3)}
+    if(torque.arm){joint(P(sh),torque.arm.shoulder,10);joint(P(el),torque.arm.elbow,8)}
+  }
+}
+const PLANE=[[[1,0,0],[.75,.09,0],[.3,.17,0],[-.2,.12,0],[-1,.06,0]],[[1,0,0],[.7,-.1,0],[0,-.12,0],[-1,.02,0]],[[1,0,0],[.7,0,.1],[0,0,.11],[-1,.03,.02]],[[1,0,0],[.7,0,-.1],[0,0,-.11],[-1,.03,-.02]],
+ [[.32,.14,0],[.27,.17,1.25],[-.02,.17,1.25],[-.08,.14,0],[-.02,.17,-1.25],[.27,.17,-1.25],[.32,.14,0]],[[.12,.14,0],[.12,.17,1.25]],[[.12,.14,0],[.12,.17,-1.25]],
+ [[-.78,.05,0],[-.86,.05,.42],[-1,.05,.42],[-1,.05,-.42],[-.86,.05,-.42],[-.78,.05,0]],[[-.7,.07,0],[-.92,.4,0],[-1.05,.4,0],[-1,.05,0]]];
+function drawPlane(now){
+  if(!flight)return;
+  const T=flight.x.length,time=(Math.max(0,now-began)/1000*3)%(flight.x[T-1]+3),i=Math.min(T-1,Math.floor(time/flight.x[T-1]*(T-1)));
+  const S=Math.min(W,H)*.3,P=p=>project(p,S),a=flight.tracks.angle[i]*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
+  const X=flight.tracks.distance,Y=flight.y,scale=1/400,trail=[];
+  for(let j=Math.max(0,i-70);j<=i;j++)trail.push(P([(X[j]-X[i])*scale,(Y[j]-Y[i])*scale*3,0]));
+  line(trail,"#7fd4ff",2);
+  for(const part of PLANE)line(part.map(([x,y,z])=>P([x*c-y*s,x*s+y*c,z])),BEAM,2);
+  const spin=now/60;line([-1,1].map(k=>P([1.02*c-k*.2*Math.sin(spin)*s,1.02*s+k*.2*Math.sin(spin)*c,k*.2*Math.cos(spin)])),"#e8f1f3",3);
+  read([["Time (3x speed)",flight.x[i].toFixed(0)+" s"],["Height",Y[i].toFixed(0)+" m"],["Speed",flight.tracks.speed[i].toFixed(1)+" m/s"],["Climb angle",flight.tracks.angle[i].toFixed(1)+"°"],["Level-flight speed",flight.summary.level_flight_speed_m_per_s.toFixed(1)+" m/s"],["Lift to drag",flight.summary.lift_to_drag.toFixed(1)],["Accuracy check",flight.passed?"Passed":"FAILED"]]);
+}
+function frame(now){
+  const d=devicePixelRatio||1;W=innerWidth;H=innerHeight;
+  if(view.width!==Math.round(W*d)||view.height!==Math.round(H*d)){view.width=Math.round(W*d);view.height=Math.round(H*d)}
+  g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,W,H);
+  if(mode==="plane")drawPlane(now);else if(seen&&video.videoWidth)drawCameraSuit();else if(!video.srcObject)drawSuit();
+  requestAnimationFrame(frame);
+}
+choose("suit");requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+"""Text and plot for a result, shared by the CLI, the desktop and the MCP server."""
+from .core import SOLVERS, Result
+
+
+def describe(name: str, params: dict, result: Result) -> str:
+    lines = [name]
+    lines += [f"  {k} = {v:g} {SOLVERS[name].params[k].unit}".rstrip() for k, v in params.items()]
+    lines += [f"{k}: {v:.6g}" for k, v in result.summary.items()]
+    lines.append(f"validation: {'PASSED' if result.passed else 'FAILED'} against {result.check} "
+                 f"(relative error {result.error:.2e}, limit {result.tolerance:.0e})")
+    return "\n".join(lines)
+
+
+def draw(ax, name: str, result: Result) -> None:
+    few = len(result.x) <= 40  # energy levels, modes and sampled angles
+    ax.plot(result.x, result.y, "o" if few else "-", linewidth=2, label="Simulation")
+    ax.plot(result.x, result.reference, "k_" if len(result.x) <= 10 else "k--",
+            markersize=16, linewidth=1, label=result.check.removeprefix("the ").capitalize())
+    if len(result.x) <= 10:
+        ax.set_xticks(result.x)
+    ax.set(xlabel=result.x_label, ylabel=result.y_label,
+           title=name.replace("_", " ") + ("" if result.passed else " (validation FAILED)"))
+    ax.grid(alpha=0.3)
+    ax.legend()
