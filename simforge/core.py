@@ -37,7 +37,7 @@ class Result:
     @property
     def passed(self) -> bool:
         # A NaN error compares False, so a diverged run fails.
-        return self.error <= self.tolerance
+        return bool(self.error <= self.tolerance)
 
     def __repr__(self) -> str:
         return (f"Result({len(self.x)} points, validation "

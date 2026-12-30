@@ -41,8 +41,9 @@ class Engine:
     def start(self):
         context = multiprocessing.get_context("spawn")
         self.conn, child = context.Pipe()
-        self.process = context.Process(target=worker, args=(child, str(self.folder)),
-                                       daemon=True)
+        # Not a daemon, because studies start their own processes. It exits when the
+        # connection closes.
+        self.process = context.Process(target=worker, args=(child, str(self.folder)))
         self.process.start()
         child.close()
         self.conn.recv()  # ready

@@ -1,4 +1,5 @@
 import json
+import os
 import threading
 import time
 import urllib.error
@@ -11,6 +12,7 @@ from simforge.app import Desktop
 
 @pytest.fixture(scope="module")
 def desktop(tmp_path_factory):
+    os.environ["SIMFORGE_HOME"] = str(tmp_path_factory.mktemp("home"))
     server = Desktop(tmp_path_factory.mktemp("work"))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield server
@@ -73,6 +75,15 @@ def test_hold_controls_overlay(desktop):
     assert run(desktop, "len(plt.gca().lines)")[0] == "ans = 2\n"
     run(desktop, "hold off")
     assert run(desktop, "close all")[2]["figures"] == []
+
+
+def test_studies_and_animation_in_the_desktop(desktop):
+    events = post(desktop, "run", {"code": 'animate("pendulum", angle=20);', "name": None})
+    page = [d for k, d in map(json.loads, events.splitlines()) if k == "animation"]
+    assert page and "<canvas>" in page[0]
+    out, err, _ = run(desktop, 'sweep("nerve_impulse", current=list(range(8, 40)), time=[60]);')
+    assert out.count("True") == 32 and not err  # long enough to use several processes
+    run(desktop, "clear")
 
 
 def test_script_error_shows_user_line_only(desktop):

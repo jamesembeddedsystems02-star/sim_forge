@@ -53,6 +53,7 @@ h2 span{color:var(--dim);font-weight:400;overflow:hidden;text-overflow:ellipsis}
 #tabs{display:flex;gap:4px;padding:5px 6px;overflow-x:auto}#tabs:empty{display:none}
 #tabs button{padding:2px 9px;white-space:nowrap}#tabs [aria-pressed=true]{border-color:var(--accent);font-weight:600}
 #fig{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:6px}
+#fig iframe{width:100%;height:100%;border:0}
 #fig img{max-width:100%;max-height:100%;background:#fff}
 table{border-collapse:collapse;width:100%;font:12.5px var(--mono)}
 th,td{text-align:left;padding:4px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -93,7 +94,7 @@ section{height:320px;flex:none}#files,#sims{height:auto;max-height:200px}}
 <section style="grid-area:vars"><h2>Workspace</h2><div class="scroll" id="vars"></div></section>
 </main>
 <dialog id="simDialog"><form method="dialog"><h3></h3><p></p><div id="fields"></div>
-<div class="actions"><button type="button" class="cancel">Cancel</button><button class="primary">Run simulation</button></div></form></dialog>
+<div class="actions"><button type="button" class="cancel">Cancel</button><button class="primary" value="run" style="order:3">Run simulation</button><button value="animate">Animate</button></div></form></dialog>
 <dialog id="saveDialog"><form><h3>Save script</h3><p>Saved in the folder SimForge was started in.</p>
 <input id="name" aria-label="File name"><div id="saveErr" role="alert"></div>
 <div class="actions"><button type="button" class="cancel">Cancel</button><button class="primary">Save</button></div></form></dialog>
@@ -108,7 +109,7 @@ xlabel("Time (s)")
 ylabel("Displacement")
 grid("on")
 `;
-let file=null, savedText=STARTER, busy=false, figures=[], shown=0, solver=null, history=[], at=0;
+let film=null, file=null, savedText=STARTER, busy=false, figures=[], shown=0, solver=null, history=[], at=0;
 
 async function api(path,body={}){
   const r=await fetch("/api/"+path,{method:"POST",headers:{"X-SimForge-Token":token},body:JSON.stringify(body)});
@@ -190,19 +191,22 @@ async function execute(code,name){
       const flush=()=>{if(out)log(out);out=""};
       for(const l of lines){const [k,d]=JSON.parse(l);
         if(k==="out"){out+=d;continue} flush();
-        if(k==="err")log(d,"err"); else if(k==="clc")$("log").replaceChildren(); else if(k==="done")update(d)}
+        if(k==="err")log(d,"err"); else if(k==="animation"){film=d;filmNew=true} else if(k==="clc")$("log").replaceChildren(); else if(k==="done")update(d)}
       flush();
     }
   }catch(e){log((e instanceof TypeError?"Lost contact with SimForge. Is it still running in the terminal?":e.message)+"\n","err")}
   setBusy(false);
 }
 function update(d){
-  if(d.figures){figures=d.figures;shown=d.current;drawFigures()}
+  if(d.figures){figures=d.figures;shown=filmNew?"film":d.current;filmNew=false;drawFigures()}
   if(d.variables)drawVars(d.variables);
 }
+let filmNew=false;
 function drawFigures(){
   $("tabs").replaceChildren(...figures.map(f=>{const b=el("button","Figure "+f.number);
     b.setAttribute("aria-pressed",f.number===shown);b.onclick=()=>{shown=f.number;drawFigures()};return b}));
+  if(film){const b=el("button","3D / animation");b.setAttribute("aria-pressed",shown==="film");b.onclick=()=>{shown="film";drawFigures()};$("tabs").append(b)}
+  if(shown==="film"){const i=el("iframe");i.setAttribute("sandbox","allow-scripts");i.title="Animation";i.srcdoc=film;return $("fig").replaceChildren(i)}
   const f=figures.find(f=>f.number===shown);
   if(!f)return $("fig").replaceChildren(el("span","Plots appear here.","empty"));
   const img=el("img");img.src="data:image/png;base64,"+f.png;img.alt="Figure "+f.number;$("fig").replaceChildren(img);
@@ -238,9 +242,9 @@ function openSim(s){
     r.append(l,i,el("small",p.unit));return r}));
   d.showModal();
 }
-$("simDialog").querySelector("form").onsubmit=()=>{
+$("simDialog").querySelector("form").onsubmit=e=>{
   const args=Object.keys(solver.params).map(k=>`${k}=${Number($("p_"+k).value)}`).join(", ");
-  command(`result = simulate("${solver.name}", ${args});`);
+  command(`result = ${e.submitter&&e.submitter.value==="animate"?"animate":"simulate"}("${solver.name}", ${args});`);
 };
 $("ask").onsubmit=e=>{e.preventDefault();const q=$("question").value.trim();if(q&&!busy){command(`ask(${JSON.stringify(q)});`);$("question").value=""}};
 refresh().then(s=>{

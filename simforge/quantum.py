@@ -9,11 +9,11 @@ from fractions import Fraction
 from math import gcd
 
 import numpy as np
+import psutil
 
 from .core import Param, Result, solver
 
 GPU_FROM_QUBITS = 18  # smaller circuits finish sooner on the CPU
-CPU_MAX_QUBITS = 27   # 2 GB for the state
 ROOT_HALF = 1 / np.sqrt(2)
 
 
@@ -44,9 +44,10 @@ def pick_arrays(qubits: int, device: str | None):
             reason = f"{qubits} qubits need more GPU memory than is free"
         if device == "gpu":
             raise RuntimeError(reason)
-    if qubits > CPU_MAX_QUBITS:
-        raise ValueError(f"the CPU limit is {CPU_MAX_QUBITS} qubits; each extra qubit "
-                         "doubles the memory")
+    needed, free = 2.5 * 16 * 2.0**qubits, psutil.virtual_memory().available
+    if needed > free or qubits > 32:
+        raise ValueError(f"{qubits} qubits need {needed / 2**30:.3g} GB of memory and "
+                         f"{free / 2**30:.3g} GB is free; each extra qubit doubles it")
     return np
 
 

@@ -81,6 +81,9 @@ class Session:
         from .external import octave, scilab
         from .formulas import formula
         from .quantum import Circuit
+        from .finance import analyze_prices
+        from .outside import dataset
+        from .study import analyze_failures
 
         plt = self.plt
         ns = {"__name__": "__main__", "np": np, "plt": plt, "scipy": scipy, "sp": sympy,
@@ -94,6 +97,9 @@ class Session:
                   ifft=np.fft.ifft, hold=self.hold, grid=self.grid, close=self.close,
                   clc=lambda: self.send(("clc", None)), clear=self.clear, whos=self.whos,
                   show=plt.show, simulate=self.simulate, ask=self.ask,
+                  history=self.history, city=self.city, dataset=dataset,
+                  analyze_prices=analyze_prices, animate=self.animate, sweep=self.sweep, sensitivity=self.sensitivity,
+                  uncertainty=self.uncertainty, analyze_failures=analyze_failures,
                   Circuit=Circuit, formula=formula, formulas=self.formulas, syms=self.syms,
                   scilab=scilab, octave=octave)
         return ns
@@ -140,10 +146,61 @@ class Session:
         return self.report(*ask(request))
 
     def report(self, name, params, result):
+        from .history import remember
         from .report import describe, draw
+        remember(name, params, result)
         draw(self.plt.figure().subplots(), name, result)
         print(describe(name, params, result))
         return result
+
+    def animate(self, name, **params):
+        """Run a solver, save an HTML animation next to the scripts and show it."""
+        from . import run
+        from .history import remember
+        from .report import animation, describe
+        used, result = run(name, params)
+        remember(name, used, result)
+        page = animation(name, result)
+        with open(f"{name}.html", "w", encoding="utf-8") as file:
+            file.write(page)
+        self.send(("animation", page))
+        print(describe(name, used, result))
+        print(f"animation saved as {name}.html")
+        return result
+
+    def city(self, place, radius=300):
+        """Show buildings around a place in 3D and list the tallest."""
+        from .outside import buildings, city_page, city_text
+        found = buildings(place, radius)
+        self.send(("animation", city_page(found)))
+        print(city_text(found))
+        return found
+
+    def history(self, search="", last=20):
+        """Print earlier runs, newest last, e.g. history("rocket")."""
+        from .history import show
+        print(show(search, last))
+
+    def sweep(self, name, **values):
+        """Run every combination of values, e.g. sweep("pendulum", angle=[10, 90])."""
+        from .report import table
+        from .study import sweep
+        rows = sweep(name, values)
+        print(table(rows))
+        return rows
+
+    def sensitivity(self, name, output, **inputs):
+        """Rank the inputs by their effect on an output (% change per 1% of input)."""
+        from .report import table
+        from .study import sensitivity
+        rows = sensitivity(name, output, inputs)
+        print(table(rows))
+        return rows
+
+    def uncertainty(self, name, output, spread, limit=None, runs=500, **inputs):
+        """Range of an output when inputs vary, e.g. spread={"load": 0.1} for 10%."""
+        from .study import uncertainty
+        return uncertainty(name, output, spread, inputs, limit, runs)
 
     def formulas(self, search=""):
         """Print the formulas whose name or area contains the text."""

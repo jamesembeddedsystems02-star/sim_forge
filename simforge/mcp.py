@@ -16,7 +16,8 @@ from . import __version__
 from .agent import tool_schemas
 from .core import SOLVERS, run
 from .formulas import FORMULAS, find, formula
-from .report import describe, draw
+from .report import describe, draw, table
+from .study import analyze_failures, sensitivity
 
 
 def tools() -> list[dict]:
@@ -33,6 +34,22 @@ def tools() -> list[dict]:
          "inputSchema": {"type": "object", "required": ["name", "values"], "properties": {
              "name": {"type": "string"},
              "values": {"type": "object", "additionalProperties": {"type": "number"}}}}},
+    ]
+    listed += [
+        {"name": "rank_causes",
+         "description": "Issue analysis: which inputs of a solver affect an output most. The "
+         "output is a name from that solver's summary.",
+         "inputSchema": {"type": "object", "required": ["solver", "output"], "properties": {
+             "solver": {"type": "string", "enum": list(SOLVERS)}, "output": {"type": "string"},
+             "inputs": {"type": "object", "additionalProperties": {"type": "number"}}}}},
+        {"name": "analyze_failures",
+         "description": "Chance of failure at a new condition, from past records (logistic "
+         "regression with a 95% range).",
+         "inputSchema": {"type": "object", "required": ["condition", "failed", "at"],
+                         "properties": {
+             "condition": {"type": "array", "items": {"type": "number"}, "maxItems": 100000},
+             "failed": {"type": "array", "items": {"type": "integer", "enum": [0, 1]}},
+             "at": {"type": "number"}}}},
     ]
     safe = {"readOnlyHint": True, "openWorldHint": False}
     return [{**tool, "annotations": safe} for tool in listed]
@@ -59,6 +76,15 @@ def call(name: str, arguments: dict) -> list[dict]:
         value = formula(arguments["name"], **arguments["values"])
         found = FORMULAS[arguments["name"]]
         return [text(f"{found}\n{found.symbol} = {value:.10g} {found.unit}")]
+    if name == "rank_causes":
+        if arguments["solver"] not in SOLVERS:
+            raise ValueError("unknown solver")
+        rows = sensitivity(arguments["solver"], arguments["output"], arguments.get("inputs"),
+                           cores=1)
+        return [text("effect = % change of the output for a 1% change of the input\n"
+                     + table(rows))]
+    if name == "analyze_failures":
+        return [text(json.dumps(analyze_failures(**arguments)))]
     params, result = run(name, arguments)
     return [text(f"{SOLVERS[name].description}\n{describe(name, params, result)}"),
             plot(name, result)]

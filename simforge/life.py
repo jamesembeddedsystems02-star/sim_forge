@@ -245,3 +245,32 @@ def lorenz_chaos(sigma, rho, beta, time) -> Result:
     y, check = solve_twice(rate, [1, 1, 1], t, first="DOP853")
     return Result(t, y[0], "Time", "x", check[0], 20, 1e-2,
                   {"final_x": float(y[0, -1])}, check=TWO_SOLVERS)
+
+
+@solver(
+    "chaos_analysis", "mathematics",
+    "Finds where a simple growth rule, x -> r x (1 - x), turns chaotic. A positive value means "
+    "tiny differences grow, so long-range prediction is impossible.",
+    lowest=Param(2.8, "", 1.1, 3.99),
+    highest=Param(4.0, "", 1.2, 4),
+    steps=Param(20000, "", 1000, 200000, integer=True),
+)
+def chaos_analysis(lowest, highest, steps) -> Result:
+    if highest <= lowest:
+        raise ValueError("highest must be above lowest")
+    r = np.linspace(lowest, highest, 601)
+    x, slope, growth, gap = np.full_like(r, 0.4), np.zeros_like(r), np.zeros_like(r), 1e-7
+    for i in range(steps + 1000):
+        new = r * x * (1 - x)
+        if i >= 1000:  # after settling: exact slope, and two runs started close together
+            slope += np.log(np.maximum(abs(r * (1 - 2 * x)), 1e-5))
+            above, below = (r * (x + s) * (1 - x - s) for s in (gap, -gap))
+            growth += np.log(np.maximum(abs(above - below) / (2 * gap), 1e-5))
+        x = new
+    y, check = slope / steps, growth / steps
+    return Result(r, y, "Growth setting r", "Growth of small differences (per step)", check, 1.0,
+                  1e-4, {"first_chaotic_r": float(r[np.argmax(y > 0.01)] if (y > 0.01).any()
+                                                  else np.nan),
+                         "chaotic_percent_of_range": float((y > 0.01).mean() * 100),
+                         "growth_at_highest_r": float(y[-1])},
+                  check="two runs started almost together")
