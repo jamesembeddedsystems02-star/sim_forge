@@ -1,4 +1,4 @@
-"""Command line: simforge app | list | run | ask | formula | verify | mcp."""
+"""Command line: simforge app | list | run | ask | formula | verify | device | mcp."""
 from __future__ import annotations
 
 import argparse
@@ -55,6 +55,7 @@ def main(argv: list[str] | None = None) -> int:
     p_formula = sub.add_parser("formula", help="search formulas, or calculate one")
     p_formula.add_argument("name", nargs="?", default="")
     p_formula.add_argument("values", nargs="*", metavar="input=value")
+    sub.add_parser("device", help="check for a GPU and compare it with the CPU")
     sub.add_parser("verify", help="run every solver and show how accurate it is")
     p_mcp = sub.add_parser("mcp", help="serve the tools to Claude or ChatGPT over MCP")
     p_mcp.add_argument("--http", action="store_true", help="use HTTP instead of stdio")
@@ -77,6 +78,11 @@ def main(argv: list[str] | None = None) -> int:
             mcp.serve_http(args.host, args.port)
         else:
             mcp.serve()
+        return 0
+
+    if args.command == "device":
+        from .quantum import compare_devices
+        print(compare_devices())
         return 0
 
     if args.command == "verify":

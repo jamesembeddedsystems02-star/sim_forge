@@ -80,6 +80,7 @@ class Session:
 
         from .external import octave, scilab
         from .formulas import formula
+        from .quantum import Circuit
 
         plt = self.plt
         ns = {"__name__": "__main__", "np": np, "plt": plt, "scipy": scipy, "sp": sympy,
@@ -93,7 +94,7 @@ class Session:
                   ifft=np.fft.ifft, hold=self.hold, grid=self.grid, close=self.close,
                   clc=lambda: self.send(("clc", None)), clear=self.clear, whos=self.whos,
                   show=plt.show, simulate=self.simulate, ask=self.ask,
-                  formula=formula, formulas=self.formulas, syms=self.syms,
+                  Circuit=Circuit, formula=formula, formulas=self.formulas, syms=self.syms,
                   scilab=scilab, octave=octave)
         return ns
 

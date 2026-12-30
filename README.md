@@ -77,6 +77,7 @@ These are standard models with simplifying assumptions. Do not use them for medi
 | Chemistry, electrochemistry | `reaction_chain`, `electrode_current` |
 | Biology | `heart_rhythm`, `nerve_impulse`, `enzyme_reaction`, `epidemic` |
 | Quantum | `quantum_tunnelling`, `quantum_oscillator`, `hydrogen_atom`, `entanglement` |
+| Quantum computing | `grover_search`, `shor_factoring`, and your own circuits with `Circuit` |
 | Relativity | `time_dilation`, `black_hole_clock`, `black_hole_fall` |
 | Particles | `neutrino_oscillation`, `particle_decay` |
 | Strings | `string_theory_string` (a theory without experimental confirmation) |
@@ -92,6 +93,25 @@ simforge formula schwarzschild_radius M=1.989e30
 ```
 
 In the desktop: `formula("kinetic_energy", m=2, v=3)` and `formulas("biology")`. Add one with a single line in `simforge/formulas.py`.
+
+## Quantum circuits and GPU
+
+```python
+qc = Circuit(3)
+qc.h(0).cx(0, 1).cx(1, 2)
+qc.counts(1000)        # about half 000 and half 111
+```
+
+This simulates an ideal quantum computer on ordinary hardware; it does not connect to a real one. Memory doubles with every qubit: 27 qubits need 2 GB plus working space, which is the CPU limit.
+
+No GPU is needed. An NVIDIA GPU speeds up circuits of about 18 qubits or more, and is then used automatically:
+
+```bash
+pip install -e ".[gpu]"      # CUDA 12; for other versions install the matching CuPy build
+simforge device              # shows the GPU, its speed, and whether it agrees with the CPU
+```
+
+Set `SIMFORGE_DEVICE=cpu` or `gpu` to force one. The other solvers finish in seconds on a CPU and do not use the GPU. A local language model for `ask` runs in its own server, such as Ollama, which manages the GPU itself.
 
 ## Camera lab
 
