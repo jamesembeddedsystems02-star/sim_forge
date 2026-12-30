@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SimForge</title>
+<style>
+:root{--bg:#e9ecee;--panel:#fff;--head:#f4f6f7;--line:#cdd4d8;--text:#1c2529;--dim:#5b6970;
+--accent:#a8480f;--accent-text:#fff;--err:#b3261e;--key:#7a3e9d;--str:#2c7a3f;--num:#0b62a8;--com:#6b7780;
+--mono:ui-monospace,"Cascadia Code",Consolas,Menlo,monospace}
+@media(prefers-color-scheme:dark){:root{--bg:#14191c;--panel:#1c2327;--head:#232b30;--line:#364148;--text:#e3e8ea;
+--dim:#9aa8af;--accent:#f08a4b;--accent-text:#1c1006;--err:#ff8a80;--key:#cf9bea;--str:#86cf98;--num:#7dbdf0;--com:#8a979e}}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--text);
+font:14px/1.45 system-ui,"Segoe UI",sans-serif}
+button,input,textarea{font:inherit;color:inherit}
+button{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:5px 12px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--accent)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}
+.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-text);font-weight:600}
+header{display:flex;align-items:center;gap:8px;padding:8px 10px;flex-wrap:wrap}
+header strong{font-size:16px;margin-right:10px}
+#status{margin-left:auto;color:var(--dim)}
+main{flex:1;min-height:0;display:grid;gap:6px;padding:0 6px 6px;
+grid-template:"files editor figures" 3fr "sims editor figures" 2fr "sims command vars" 4fr/230px minmax(0,1fr) minmax(300px,32%)}
+section{background:var(--panel);border:1px solid var(--line);border-radius:4px;display:flex;flex-direction:column;min-height:0;min-width:0}
+h2{margin:0;padding:5px 10px;font-size:13px;font-weight:600;background:var(--head);border-bottom:1px solid var(--line);
+display:flex;gap:8px;white-space:nowrap}
+h2 span{color:var(--dim);font-weight:400;overflow:hidden;text-overflow:ellipsis}
+.scroll{flex:1;overflow:auto;min-height:0}
+.item{display:block;width:100%;text-align:left;border:0;border-radius:0;background:none;padding:5px 10px;font-family:var(--mono);font-size:13px}
+.item:hover,.item[aria-current=true]{background:var(--head)}
+.area{padding:8px 10px 2px;color:var(--dim);font-size:12px;font-weight:600;text-transform:capitalize}
+#ask{display:flex;gap:4px;padding:6px;border-bottom:1px solid var(--line)}
+#ask input{flex:1;min-width:0;border:1px solid var(--line);border-radius:4px;background:var(--bg);padding:4px 7px}
+#ask button{padding:4px 9px}
+.empty{padding:10px;color:var(--dim)}
+#edit{flex:1;position:relative;overflow:auto;min-height:0;font:13px/20px var(--mono)}
+#inner{display:grid;grid-template-columns:auto 1fr;min-height:100%;width:max-content;min-width:100%}
+#nums{padding:6px 8px;text-align:right;color:var(--dim);background:var(--head);white-space:pre;user-select:none;position:sticky;left:0;z-index:1}
+#layer{position:relative}
+#code,#paint{margin:0;padding:6px 10px;border:0;font:inherit;white-space:pre;tab-size:4;letter-spacing:0}
+#paint{min-width:100%;pointer-events:none}
+#code{position:absolute;inset:0;width:100%;height:100%;resize:none;overflow:hidden;background:none;color:transparent;caret-color:var(--text);outline:none}
+.k{color:var(--key)}.s{color:var(--str)}.n{color:var(--num)}.c{color:var(--com)}
+#log{flex:1;overflow:auto;min-height:0;padding:8px 10px 0;font:13px/1.45 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+#log .cmd{color:var(--dim)}#log .err{color:var(--err)}
+#prompt{display:flex;font:13px var(--mono);padding:4px 10px 8px}
+#prompt label{color:var(--accent);padding-right:8px}
+#cmd{flex:1;border:0;background:none;outline:none;padding:0}
+#prompt:focus-within{box-shadow:inset 2px 0 var(--accent)}
+#tabs{display:flex;gap:4px;padding:5px 6px;overflow-x:auto}#tabs:empty{display:none}
+#tabs button{padding:2px 9px;white-space:nowrap}#tabs [aria-pressed=true]{border-color:var(--accent);font-weight:600}
+#fig{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:6px}
+#fig iframe{width:100%;height:100%;border:0}
+#fig img{max-width:100%;max-height:100%;background:#fff}
+table{border-collapse:collapse;width:100%;font:12.5px var(--mono)}
+th,td{text-align:left;padding:4px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td:nth-child(2){max-width:190px;overflow:hidden;text-overflow:ellipsis}
+th{position:sticky;top:0;background:var(--panel);font-family:system-ui,sans-serif;font-weight:600}
+dialog{border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);width:min(460px,92vw);padding:18px}
+dialog::backdrop{background:#0007}
+dialog h3{margin:0 0 6px}dialog p{margin:0 0 14px;color:var(--dim)}
+.row{display:grid;grid-template-columns:1fr 130px 60px;gap:8px;align-items:center;margin:6px 0}
+.row input,#name{border:1px solid var(--line);border-radius:4px;background:var(--bg);padding:4px 7px;width:100%}
+.row small{color:var(--dim)}
+.actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+#saveErr{color:var(--err);min-height:1.4em;margin:6px 0 0}
+@media(max-width:900px){body{height:auto}main{display:flex;flex-direction:column}
+section{height:320px;flex:none}#files,#sims{height:auto;max-height:200px}}
+</style>
+</head>
+<body>
+<header>
+<strong>SimForge</strong>
+<button id="run" class="primary" title="F5">Run</button>
+<button id="stop" disabled>Stop</button>
+<button id="new">New</button>
+<button id="save" title="Ctrl+S">Save</button>
+<button id="lab">Camera lab</button>
+<span id="status" role="status">Ready</span>
+</header>
+<main>
+<section id="files" style="grid-area:files"><h2>Files <span id="folder"></span></h2><div class="scroll" id="fileList"></div></section>
+<section id="sims" style="grid-area:sims"><h2>Library</h2>
+<form id="ask"><input id="question" aria-label="Describe a simulation" placeholder="Describe a simulation"><button>Ask</button></form><div class="scroll" id="simList"></div></section>
+<section style="grid-area:editor"><h2>Editor <span id="title"></span></h2>
+<div id="edit"><div id="inner"><div id="nums" aria-hidden="true"></div><div id="layer"><pre id="paint" aria-hidden="true"></pre>
+<textarea id="code" aria-label="Script editor" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea></div></div></div></section>
+<section style="grid-area:figures"><h2>Figures</h2><div id="tabs"></div><div id="fig"><span class="empty">Plots appear here.</span></div></section>
+<section style="grid-area:command"><h2>Command window</h2><div id="log" role="log"></div>
+<div id="prompt"><label for="cmd">&gt;&gt;</label><input id="cmd" autocomplete="off" autocapitalize="off" spellcheck="false"></div></section>
+<section style="grid-area:vars"><h2>Workspace</h2><div class="scroll" id="vars"></div></section>
+</main>
+<dialog id="simDialog"><form method="dialog"><h3></h3><p></p><div id="fields"></div>
+<div class="actions"><button type="button" class="cancel">Cancel</button><button class="primary" value="run" style="order:3">Run simulation</button><button value="animate">Animate</button></div></form></dialog>
+<dialog id="saveDialog"><form><h3>Save script</h3><p>Saved in the folder SimForge was started in.</p>
+<input id="name" aria-label="File name"><div id="saveErr" role="alert"></div>
+<div class="actions"><button type="button" class="cancel">Cancel</button><button class="primary">Save</button></div></form></dialog>
+<script>
+const $=id=>document.getElementById(id), token=location.hash.slice(1);
+const STARTER=`# Damped oscillation. Press Run or F5.
+t = linspace(0, 10, 500)
+x = exp(-0.3 * t) * cos(2 * pi * 0.5 * t)
+
+plot(t, x)
+xlabel("Time (s)")
+ylabel("Displacement")
+grid("on")
+`;
+let film=null, file=null, savedText=STARTER, busy=false, figures=[], shown=0, solver=null, history=[], at=0;
+
+async function api(path,body={}){
+  const r=await fetch("/api/"+path,{method:"POST",headers:{"X-SimForge-Token":token},body:JSON.stringify(body)});
+  if(!r.ok){const e=new Error((await r.json()).error);e.status=r.status;throw e}
+  return r;
+}
+const get=async(p,b)=>(await api(p,b)).json();
+function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
+
+// Editor
+const esc=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;");
+const TOKENS=/("""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?)|(#[^\n]*)|\b(False|None|True|and|as|assert|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|not|or|pass|raise|return|try|while|with|yield)\b|\b(\d[\w.]*)/g;
+function paint(){
+  const s=$("code").value; let out="",i=0;
+  for(const m of s.matchAll(TOKENS)){out+=esc(s.slice(i,m.index))+`<span class="${m[1]?"s":m[2]?"c":m[3]?"k":"n"}">${esc(m[0])}</span>`;i=m.index+m[0].length}
+  $("paint").innerHTML=out+esc(s.slice(i))+"\n";
+  $("nums").textContent=s.split("\n").map((_,i)=>i+1).join("\n");
+  $("title").textContent=(file||"untitled")+(dirty()?" (unsaved)":"");
+}
+const dirty=()=>$("code").value!==savedText;
+function load(name,text){file=name;savedText=text;$("code").value=text;paint();$("edit").scrollTo(0,0);markFile()}
+const mayDiscard=()=>!dirty()||confirm("Discard unsaved changes in the editor?");
+$("code").oninput=paint;
+$("code").onkeydown=e=>{
+  if(e.key==="Tab"&&!e.shiftKey){e.preventDefault();document.execCommand("insertText",false,"    ")}
+  if(e.key==="Enter"&&!e.ctrlKey){
+    const v=e.target.value.slice(0,e.target.selectionStart).split("\n").pop();
+    const pad=v.match(/^\s*/)[0]+(/:\s*$/.test(v)?"    ":"");
+    if(pad){e.preventDefault();document.execCommand("insertText",false,"\n"+pad)}
+  }
+};
+addEventListener("beforeunload",e=>{if(dirty())e.preventDefault()});
+
+// Files
+function markFile(){for(const b of $("fileList").children)b.setAttribute("aria-current",b.textContent===file)}
+async function refresh(){
+  const s=await get("state"); $("folder").textContent=s.folder; $("folder").title=s.folder;
+  $("fileList").replaceChildren(...s.files.map(n=>{const b=el("button",n,"item");
+    b.onclick=async()=>{if(mayDiscard())try{load(n,(await get("open",{name:n})).text)}catch(e){log(e.message+"\n","err")}};return b}));
+  if(!s.files.length)$("fileList").append(el("div","No scripts yet. Save one to see it here.","empty"));
+  markFile(); return s;
+}
+async function write(name,overwrite){
+  const text=$("code").value; await get("save",{name,text,overwrite});
+  file=name;savedText=text;paint();await refresh();
+}
+$("save").onclick=async()=>{
+  if(file){try{await write(file,true)}catch(e){log(e.message+"\n","err")}return}
+  $("name").value="my_model.py";$("saveErr").textContent="";$("saveDialog").showModal();$("name").select();
+};
+$("saveDialog").querySelector("form").onsubmit=async e=>{
+  e.preventDefault(); let n=$("name").value.trim(); if(n&&!n.endsWith(".py"))n+=".py";
+  try{
+    try{await write(n,false)}catch(x){if(x.status===409&&confirm(`Replace ${n}?`))await write(n,true);else throw x}
+    $("saveDialog").close();
+  }catch(x){$("saveErr").textContent=x.message}
+};
+$("new").onclick=()=>{if(mayDiscard()){load(null,"");$("code").focus()}};
+for(const b of document.querySelectorAll(".cancel"))b.onclick=()=>b.closest("dialog").close();
+
+// Running
+function log(text,cls){
+  const box=$("log"),last=box.lastChild;
+  if(last&&last.className===(cls||"")&&cls!=="cmd")last.textContent+=text;else box.append(el("span",text,cls||""));
+  if(last&&last.textContent.length>200000)last.textContent="[earlier output removed]\n"+last.textContent.slice(-100000);
+  while(box.childNodes.length>1000)box.firstChild.remove();
+  box.scrollTop=box.scrollHeight;
+}
+function setBusy(b){busy=b;$("run").disabled=b;$("stop").disabled=!b;$("status").textContent=b?"Running":"Ready"}
+async function execute(code,name){
+  if(busy)return; setBusy(true);
+  try{
+    const reader=(await api("run",{code,name})).body.pipeThrough(new TextDecoderStream()).getReader();
+    let buf="";
+    for(;;){
+      const {value,done}=await reader.read(); if(done)break;
+      const lines=(buf+value).split("\n"); buf=lines.pop();
+      let out="";
+      const flush=()=>{if(out)log(out);out=""};
+      for(const l of lines){const [k,d]=JSON.parse(l);
+        if(k==="out"){out+=d;continue} flush();
+        if(k==="err")log(d,"err"); else if(k==="animation"){film=d;filmNew=true} else if(k==="clc")$("log").replaceChildren(); else if(k==="done")update(d)}
+      flush();
+    }
+  }catch(e){log((e instanceof TypeError?"Lost contact with SimForge. Is it still running in the terminal?":e.message)+"\n","err")}
+  setBusy(false);
+}
+function update(d){
+  if(d.figures){figures=d.figures;shown=filmNew?"film":d.current;filmNew=false;drawFigures()}
+  if(d.variables)drawVars(d.variables);
+}
+let filmNew=false;
+function drawFigures(){
+  $("tabs").replaceChildren(...figures.map(f=>{const b=el("button","Figure "+f.number);
+    b.setAttribute("aria-pressed",f.number===shown);b.onclick=()=>{shown=f.number;drawFigures()};return b}));
+  if(film){const b=el("button","3D / animation");b.setAttribute("aria-pressed",shown==="film");b.onclick=()=>{shown="film";drawFigures()};$("tabs").append(b)}
+  if(shown==="film"){const i=el("iframe");i.setAttribute("sandbox","allow-scripts");i.title="Animation";i.srcdoc=film;return $("fig").replaceChildren(i)}
+  const f=figures.find(f=>f.number===shown);
+  if(!f)return $("fig").replaceChildren(el("span","Plots appear here.","empty"));
+  const img=el("img");img.src="data:image/png;base64,"+f.png;img.alt="Figure "+f.number;$("fig").replaceChildren(img);
+}
+function drawVars(vars){
+  if(!vars.length)return $("vars").replaceChildren(el("div","Variables you create appear here.","empty"));
+  const t=el("table"),h=t.insertRow();for(const c of["Name","Value","Size","Type"])h.append(el("th",c));
+  for(const v of vars){const r=t.insertRow();for(const k of["name","value","size","type"])r.insertCell().textContent=v[k]}
+  $("vars").replaceChildren(t);
+}
+const runScript=()=>{if(!busy){log(">> run "+(file||"untitled")+"\n","cmd");execute($("code").value,file||"untitled.py")}};
+$("run").onclick=runScript;
+$("stop").onclick=()=>api("stop").catch(()=>{});
+addEventListener("keydown",e=>{
+  if(document.querySelector("dialog[open]"))return;
+  if(e.key==="F5"||(e.ctrlKey&&e.key==="Enter")){e.preventDefault();runScript()}
+  if((e.ctrlKey||e.metaKey)&&e.key==="s"){e.preventDefault();$("save").click()}
+});
+function command(c){log(">> "+c+"\n","cmd");execute(c,null)}
+$("cmd").onkeydown=e=>{
+  const c=e.target;
+  if(e.key==="Enter"&&!e.ctrlKey&&c.value.trim()&&!busy){history.push(c.value);at=history.length;command(c.value);c.value=""}
+  if(e.key==="ArrowUp"&&at>0){e.preventDefault();c.value=history[--at]}
+  if(e.key==="ArrowDown"&&at<history.length){e.preventDefault();c.value=history[++at]||""}
+};
+
+// Simulations
+function openSim(s){
+  solver=s; const d=$("simDialog"); d.querySelector("h3").textContent=s.name; d.querySelector("p").textContent=s.description;
+  $("fields").replaceChildren(...Object.entries(s.params).map(([k,p])=>{
+    const r=el("div",null,"row"),l=el("label",k.replace(/_/g," ")),i=el("input");
+    i.id="p_"+k;l.htmlFor=i.id;i.type="number";i.step=p.integer?1:"any";i.min=p.low;i.max=p.high;i.value=p.default;i.required=true;
+    r.append(l,i,el("small",p.unit));return r}));
+  d.showModal();
+}
+$("simDialog").querySelector("form").onsubmit=e=>{
+  const args=Object.keys(solver.params).map(k=>`${k}=${Number($("p_"+k).value)}`).join(", ");
+  command(`result = ${e.submitter&&e.submitter.value==="animate"?"animate":"simulate"}("${solver.name}", ${args});`);
+};
+$("ask").onsubmit=e=>{e.preventDefault();const q=$("question").value.trim();if(q&&!busy){command(`ask(${JSON.stringify(q)});`);$("question").value=""}};
+refresh().then(s=>{
+  $("lab").onclick=()=>open(s.lab,"_blank","noopener");
+  const list=$("simList"); let area="";
+  for(const v of [...s.solvers].sort((a,b)=>a.area.localeCompare(b.area))){
+    if(v.area!==area)list.append(el("div",area=v.area,"area"));
+    const b=el("button",v.name,"item");b.title=v.description;b.onclick=()=>openSim(v);list.append(b)}
+  list.append(el("div","Formula lists","area"));
+  for(const a of s.formula_areas){const b=el("button",a,"item");b.onclick=()=>{if(!busy)command(`formulas("${a}")`)};list.append(b)}
+})
+  .catch(e=>log(e.message+"\n","err"));
+load(null,STARTER);drawVars([]);
+</script>
+</body>
+</html>

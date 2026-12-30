@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "simforge": {
+      "command": "simforge",
+      "args": ["mcp"]
+    }
+  }
+}

@@ -17,16 +17,18 @@ class Param:
     integer: bool = False
 
 
-@dataclass
+@dataclass(repr=False)
 class Result:
     x: np.ndarray
     y: np.ndarray
     x_label: str
     y_label: str
-    reference: np.ndarray  # exact solution at the same points
+    reference: np.ndarray  # trusted answer at the same points
     scale: float           # characteristic magnitude used to normalise the error
     tolerance: float
     summary: dict[str, float] = field(default_factory=dict)
+    check: str = "the exact solution"  # what the reference is
+    tracks: dict[str, np.ndarray] = field(default_factory=dict)  # other curves over x
 
     @property
     def error(self) -> float:
@@ -35,12 +37,17 @@ class Result:
     @property
     def passed(self) -> bool:
         # A NaN error compares False, so a diverged run fails.
-        return self.error <= self.tolerance
+        return bool(self.error <= self.tolerance)
+
+    def __repr__(self) -> str:
+        return (f"Result({len(self.x)} points, validation "
+                f"{'PASSED' if self.passed else 'FAILED'}; use .x, .y, .summary)")
 
 
 @dataclass(frozen=True)
 class Solver:
     name: str
+    area: str
     description: str
     params: dict[str, Param]
     func: Callable[..., Result]
@@ -49,9 +56,9 @@ class Solver:
 SOLVERS: dict[str, Solver] = {}
 
 
-def solver(name: str, description: str, **params: Param):
+def solver(name: str, area: str, description: str, /, **params: Param):
     def register(func):
-        SOLVERS[name] = Solver(name, description, params, func)
+        SOLVERS[name] = Solver(name, area, description, params, func)
         return func
     return register
 

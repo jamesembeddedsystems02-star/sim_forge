@@ -9,7 +9,7 @@ from .core import Param, Result, solver
 
 
 @solver(
-    "heat_rod",
+    "heat_rod", "thermodynamics",
     "1D heat conduction in a rod. Both ends are held at 0 K above ambient; the "
     "initial temperature rise is a half sine wave. Crank-Nicolson finite differences.",
     length=Param(1.0, "m", 1e-3, 100),
@@ -36,8 +36,24 @@ def heat_rod(length, diffusivity, peak, time, points, steps) -> Result:
                   {"peak_temperature_rise_K": float(u.max())})
 
 
+def free_vibration(mass, damping, stiffness, start, time):
+    """Solve m x'' + c x' + k x = 0 from rest; return times, solution, exact solution."""
+    omega = np.sqrt(stiffness / mass)
+    if max(omega, damping / mass) * time > 2e4:
+        raise ValueError("time is too long for a system this fast; shorten it")
+    # In units of 1/omega both equations have coefficients of similar size.
+    a = np.array([[0, 1], [-1, -damping / (mass * omega)]])
+    s = np.linspace(0, time * omega, 501)
+    sol = solve_ivp(lambda _, y: a @ y, (0, s[-1]), [1.0, 0.0], t_eval=s, method="DOP853",
+                    rtol=1e-9, atol=1e-12)
+    if not sol.success:
+        raise RuntimeError(sol.message)
+    exact = expm(a[None] * s[:, None, None])[:, 0, 0]
+    return s / omega, sol.y[0] * start, exact * start
+
+
 @solver(
-    "mass_spring_damper",
+    "mass_spring_damper", "mechanics",
     "Free vibration of a mass on a spring and damper, released from rest "
     "(quarter-car style suspension). Adaptive Runge-Kutta.",
     mass=Param(300.0, "kg", 1e-3, 1e6),
@@ -47,24 +63,14 @@ def heat_rod(length, diffusivity, peak, time, points, steps) -> Result:
     time=Param(3.0, "s", 1e-3, 1000),
 )
 def mass_spring_damper(mass, damping, stiffness, displacement, time) -> Result:
-    omega = np.sqrt(stiffness / mass)
-    if max(omega, damping / mass) * time > 2e4:
-        raise ValueError("time is too long for a system this fast; shorten it")
-    a = np.array([[0, 1], [-stiffness / mass, -damping / mass]])
-    start = np.array([displacement, 0.0])
-    t = np.linspace(0, time, 501)
-    sol = solve_ivp(lambda _, s: a @ s, (0, time), start, t_eval=t, method="DOP853",
-                    rtol=1e-9, atol=[1e-12 * displacement, 1e-12 * displacement * omega])
-    if not sol.success:
-        raise RuntimeError(sol.message)
-    exact = (expm(a[None] * t[:, None, None]) @ start)[:, 0]
-    return Result(t, sol.y[0], "Time (s)", "Displacement (m)", exact, displacement, 1e-5,
-                  {"natural_frequency_Hz": float(omega / (2 * np.pi)),
+    t, y, exact = free_vibration(mass, damping, stiffness, displacement, time)
+    return Result(t, y, "Time (s)", "Displacement (m)", exact, displacement, 1e-5,
+                  {"natural_frequency_Hz": float(np.sqrt(stiffness / mass) / (2 * np.pi)),
                    "damping_ratio": float(damping / (2 * np.sqrt(stiffness * mass)))})
 
 
 @solver(
-    "cantilever_beam",
+    "cantilever_beam", "mechanics",
     "Cantilever beam under a uniform load, small deflections. Euler-Bernoulli "
     "finite elements.",
     length=Param(2.0, "m", 1e-3, 100),
